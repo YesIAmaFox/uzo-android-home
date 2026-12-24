@@ -1,0 +1,46 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack uploaded zips
+        run: |
+          shopt -s nullglob
+          for z in *.zip; do unzip -oq "$z" -d unpacked; done
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build every project
+        run: |
+          mkdir -p apks
+          found=0
+          while IFS= read -r settings; do
+            dir=$(dirname "$settings")
+            name=$(basename "$dir")
+            echo "::group::Building $name"
+            (cd "$dir" && gradle assembleDebug --no-daemon)
+            cp "$dir"/app/build/outputs/apk/debug/*.apk "apks/$name-debug.apk"
+            echo "::endgroup::"
+            found=1
+          done < <(find . -name settings.gradle.kts -not -path "*/build/*")
+          [ "$found" = 1 ] || { echo "No Android project found"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          path: apks/*.apk
